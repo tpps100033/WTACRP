@@ -17,7 +17,8 @@ import pack_terrain
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 # files copied to the site root, keeping their names
 ROOT_FILES = ["ace.css", "mission.css", "mission.js", "scene3d3-loader.js",
-              "web/wrpl-parse.js", "web/wrpl-worker.js", "web/airfields.js"]
+              "web/wrpl-parse.js", "web/wrpl-worker.js", "web/airfields.js",
+              "web/ecs-comps.js", "web/ecs-names.js"]
 # (source dir, destination dir)
 DIRS = [("three3d", "three3d"), ("tables", "tables")]
 

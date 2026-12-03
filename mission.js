@@ -48,6 +48,7 @@
   var NAMES = {};
   var SCENE = null, sceneBroken = false, sceneInitError = null;
   var camera = 'follow';
+  var selectedPlayer = null, playerRows = [], playerUI = null, lastPlayerUI = 0;
   var options = { altScale: 1, showTrails: true, showLabels: true, showGrid: true,
                   showMissiles: true, showOwnModel: true };
   var met = 0, playing = false, speed = 1;
@@ -554,6 +555,8 @@
       });
     }
     return {
+      selectedUnitKey: currentPlayerUnit() ? currentPlayerUnit().key : null,
+      selectedPlayer: selectedPlayer,
       met: met,
       t: t,
       playing: playing,
@@ -606,6 +609,7 @@
   function seekTo(sec) {
     if (!isNum(sec)) return;
     met = clamp(sec, 0, DUR > 0 ? DUR : 0);
+    lastPlayerUI = 0;
     acc = 0;
     syncControls();
     renderOnce();
@@ -651,6 +655,7 @@
     }
     updateCorner(state);
     updateControls(state);
+    updatePlayerUI();
   }
 
   // ---------- 角落读数 + 右上角齿轮（呼号面板） ----------
@@ -1092,12 +1097,107 @@
     renderOnce();
   }
 
+
+  // The selected identity is a player slot; a different vehicle may be resolved at each replay time.
+  function buildPlayerRows() {
+    playerRows = []; selectedPlayer = null;
+    var slots = META.playerSlots || {};
+    Object.keys(slots).forEach(function (id) {
+      var p = slots[id];
+      if (p && p.name) playerRows.push({id: String(id), name: p.name, team: p.team});
+    });
+    playerRows.sort(function (a,b) { return (Number(a.team || 99)-Number(b.team || 99)) || a.name.localeCompare(b.name); });
+    if (playerRows.length) selectedPlayer = playerRows[0].id;
+    if (playerUI) updatePlayerUI(true);
+  }
+  function unitForPlayer(player, t) {
+    if (!player || !DATA) return null;
+    var events = META.playerEntityEvents || [], latest = {};
+    events.forEach(function (e) {
+      if (e.t > t + 0.001) return;
+      var k = e.domain + ':' + e.uid;
+      if (!latest[k] || latest[k].t < e.t || (latest[k].t === e.t && e.slot == null)) latest[k] = e;
+    });
+    var rt = META.replayTicks || {}, best = null;
+    function consider(u, key, uid, domain) {
+      var event = latest[domain + ':' + uid];
+      if (!event || String(event.slot) !== player.id || !u || !u.x || !u.y || !u.n || !u.hz) return;
+      var end = u.t0 + (u.n - 1) / u.hz;
+      if (u.deathTickRaw != null && rt.secPerTick) end = Math.min(end, (u.deathTickRaw - rt.tick0) * rt.secPerTick);
+      var i = Math.floor((t-u.t0)*u.hz);
+      if (i < 0 || t > end || i >= u.n || !isNum(u.x[i]) || !isNum(u.y[i])) return;
+      var candidate = {key:key, unit:u, event:event};
+      if (!best || event.t > best.event.t || (event.t === best.event.t && u.t0 > best.unit.t0)) best = candidate;
+    }
+    (DATA.units || []).forEach(function (u) { consider(u,u.key, u.domain === 'ground' ? u.groundUid : u.uid, u.domain === 'ground' ? 'ground' : 'air'); });
+    if (DATA.own && META.ownTrackUid != null) consider(DATA.own, 'own', META.ownTrackUid, 'air');
+    return best;
+  }
+  function currentPlayerUnit() {
+    var p = playerRows.find(function (v) { return v.id === selectedPlayer; });
+    return p ? unitForPlayer(p, met) : null;
+  }
+  function playerUnavailable(player, t) {
+    var events = META.playerEntityEvents || [], rt = META.replayTicks || {}, latest = {};
+    events.forEach(function (e) {
+      if (e.t > t) return;
+      var k = e.domain + ':' + e.uid;
+      if (!latest[k] || latest[k].t < e.t || (latest[k].t === e.t && e.slot == null)) latest[k] = e;
+    });
+    var destroyed = (DATA.units || []).some(function (u) {
+      var uid = u.domain === 'ground' ? u.groundUid : u.uid;
+      var e = latest[(u.domain === 'ground' ? 'ground' : 'air') + ':' + uid];
+      return e && String(e.slot) === player.id && u.deathTickRaw != null && rt.secPerTick &&
+        t > (u.deathTickRaw - rt.tick0) * rt.secPerTick && u.t0 <= t;
+    });
+    return destroyed ? '已擊毀／等待載具' : '位置不可用';
+  }
+  function selectPlayer(id) { selectedPlayer = String(id); lastPlayerUI = 0; updatePlayerUI(true); renderOnce(); }
+  function cyclePlayer(delta) {
+    if (!playerRows.length) return;
+    var i = playerRows.findIndex(function (p) { return p.id === selectedPlayer; });
+    selectPlayer(playerRows[(i + delta + playerRows.length) % playerRows.length].id);
+  }
+  function buildPlayerUI() {
+    if (!stageEl || playerUI) return;
+    var box = make('div','ace-players');
+    var toggle = make('button','ace-players-toggle','玩家 ▾'); toggle.type='button';
+    var body = make('div','ace-players-body'); body.hidden = true;
+    var search = make('input','ace-players-search'); search.type='search'; search.placeholder='搜尋玩家'; search.setAttribute('aria-label','搜尋玩家');
+    var status = make('div','ace-players-status'); status.setAttribute('aria-live','polite');
+    var list = make('div','ace-players-list');
+    body.appendChild(search); body.appendChild(list); box.appendChild(toggle); box.appendChild(status); box.appendChild(body); stageEl.appendChild(box);
+    toggle.addEventListener('click',function(){body.hidden=!body.hidden; toggle.textContent=body.hidden?'玩家 ▾':'玩家 ▴'; updatePlayerUI(true);});
+    search.addEventListener('input',function(){updatePlayerUI(true);});
+    playerUI = {box:box,body:body,search:search,status:status,list:list}; updatePlayerUI(true);
+  }
+  function updatePlayerUI(force) {
+    if (!playerUI) return;
+    var now = Date.now(); if (!force && now-lastPlayerUI < 350) return; lastPlayerUI = now;
+    var selected = playerRows.find(function(p){return p.id===selectedPlayer;});
+    var active = selected && unitForPlayer(selected,met);
+    var vehicle = active && (active.unit.vehicleName || active.unit.vehicle || active.event.vehicle || (active.key === 'own' && META.ownTrackVehicle));
+    playerUI.status.textContent = selected ? '目標：'+selected.name+' · '+(vehicle || (active ? '載具未知' : playerUnavailable(selected,met))) + (active && active.event.inferred ? '（推定）' : '') : '無可用玩家資料';
+    if (playerUI.body.hidden) return;
+    var query=playerUI.search.value.toLocaleLowerCase(), list=playerUI.list; list.textContent='';
+    var lastTeam = null;
+    playerRows.forEach(function(p) {
+      if (p.name.toLocaleLowerCase().indexOf(query)<0) return;
+      if (lastTeam !== p.team) { lastTeam=p.team; list.appendChild(make('div','ace-players-team',p.team ? '隊伍 '+p.team : '隊伍未知')); }
+      var u=unitForPlayer(p,met), button=make('button','ace-player-row team-'+(p.team || 'unknown'));
+      button.type='button'; if (p.id===selectedPlayer) button.classList.add('selected');
+      button.textContent=p.name+' · '+(u ? (u.unit.vehicleName || u.unit.vehicle || u.event.vehicle || (u.key === 'own' && META.ownTrackVehicle) || '載具未知') + (u.event.inferred ? '（推定）' : '') + ' · 存在' : playerUnavailable(p,met))+(p.id===selectedPlayer?' ◉':'');
+      button.addEventListener('click',function(){selectPlayer(p.id);}); list.appendChild(button);
+    });
+  }
+
   // ---------- 帮助 ----------
   var HELP_KEYS = [
     ['空格', '播放 / 暂停'],
     ['← / →', '后退 / 前进 10 秒'],
     ['1 / 2 / 4 / 8', '倍速'],
     ['C', '机位循环（follow → orbit → top → free）'],
+    ['[ / ]', '上一位 / 下一位玩家'],
     ['T', '航迹开关'],
     ['L', '标签开关'],
     ['G', '网格开关'],
@@ -1141,7 +1241,9 @@
     var t = ev.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
     var k = ev.key, used = true;
-    if (k === ' ' || k === 'Spacebar') {
+    if (k === '[' || k === ']') {
+      cyclePlayer(k === '[' ? -1 : 1);
+    } else if (k === ' ' || k === 'Spacebar') {
       togglePlay();
     } else if (k === 'ArrowLeft') {
       seekTo(met - 10);
@@ -1294,6 +1396,7 @@
     WARN = WARN.filter(function (w) { return w.indexOf('localStorage') >= 0; });
 
     loadData();
+    buildPlayerRows();
     if (!hasStoredIdentity) identity.squad = defaultSquadNames();
     resolveSquadKeys();
     rankUnits();
@@ -1314,7 +1417,8 @@
       warn('index.html 缺少 #stage / #scene / #corner / #controls / #help 之一');
     }
     loadData();
-    loadIdentity(); rankUnits();  // 呼号：先读 localStorage，再按航迹长度排序（§8.3）
+    loadIdentity(); rankUnits();
+    buildPlayerRows(); buildPlayerUI();  // 呼号：先读 localStorage，再按航迹长度排序（§8.3）
     playing = DUR > 0;      // 双击即开就能看：有数据时自动开播，空格可暂停
     buildCorner();
     buildControls();
@@ -1322,6 +1426,12 @@
     toggleHelp(false);
     initScene();
     document.addEventListener('keydown', onKey);
+    window.addEventListener('ace-select-unit', function (e) {
+      var key = e.detail;
+      for (var i = 0; i < playerRows.length; i++) {
+        if (unitForPlayer(playerRows[i], met) && unitForPlayer(playerRows[i], met).key === key) { selectPlayer(playerRows[i].id); break; }
+      }
+    });
     rafId = window.requestAnimationFrame(frame);
     renderOnce();
   }

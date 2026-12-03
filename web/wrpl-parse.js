@@ -1399,7 +1399,7 @@
     }
     stat.uids = Object.keys(out).length;
     stat.authorTeam = authorTeam;
-    return { map: out, stat: stat };
+    return { map: out, stat: stat, instances: recs };
   }
 
   function sortedUnique(arr) {
@@ -3823,6 +3823,23 @@
       replayHeader: hdr,
       player: player,
       matchResults: buildMatchResults(players, results, hdr),
+      playerSlots: slotData.players,
+      ownTrackUid: ownUid,
+      ownTrackVehicle: uidMap[String(ownUid)] ? uidMap[String(ownUid)].vehicle : null,
+      playerEntityEvents: Object.keys(um.instances).reduce(function (all, uid) {
+        var recent = {};
+        um.instances[uid].slice().sort(function (a, b) { return a.tick - b.tick; }).forEach(function (r) {
+          if (!isFinite(Number(uid)) || r.tick == null) return;
+          var slot = r.playerId != null && slotData.players[r.playerId] && slotData.players[r.playerId].name ? r.playerId : null;
+          var domain = r.fromWalk ? 'ground' : 'air', time = axis.sec(r.tick);
+          var inferred = false;
+          if (slot != null) recent[domain] = { slot: slot, t: time };
+          else if (recent[domain] && time - recent[domain].t <= 30) { slot = recent[domain].slot; inferred = true; }
+          all.push({ uid: Number(uid), slot: slot, t: time,
+            domain: domain, vehicle: r.className || null, inferred: inferred });
+        });
+        return all;
+      }, []),
       squad: squad,
       replayTicks: { tick0: axis.tick0, tickLast: axis.tick_last, secPerTick: axis.sec_per_tick,
                      packets: pk.length, killPackets: kills.length },
