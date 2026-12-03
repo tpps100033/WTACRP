@@ -1144,14 +1144,20 @@
       var k = e.domain + ':' + e.uid;
       if (!latest[k] || latest[k].t < e.t || (latest[k].t === e.t && e.slot == null)) latest[k] = e;
     });
+    var waiting = null, conflicting = false;
     var destroyed = (DATA.units || []).some(function (u) {
       var uid = u.domain === 'ground' ? u.groundUid : u.uid;
       var e = latest[(u.domain === 'ground' ? 'ground' : 'air') + ':' + uid];
+      if (!e || String(e.slot) !== player.id) return false;
       var death = u.deathTickRaw != null && rt.secPerTick ? (u.deathTickRaw - rt.tick0) * rt.secPerTick : null;
-      return e && String(e.slot) === player.id && death != null && death >= u.t0 &&
+      if (t < u.t0 && (waiting == null || u.t0 < waiting)) waiting = u.t0;
+      if (death != null && death < u.t0 && t >= u.t0) conflicting = true;
+      return death != null && death >= u.t0 &&
         death <= u.t0 + (u.n - 1) / u.hz + 1 && t > death;
     });
-    return destroyed ? '已擊毀／等待載具' : '位置不可用';
+    if (destroyed) return '已擊毀';
+    if (conflicting) return '位置與擊毀時間衝突';
+    return waiting != null ? '等待位置（' + fmtSec(waiting) + '）' : '位置不可用';
   }
   function selectPlayer(id) { selectedPlayer = String(id); lastPlayerUI = 0; updatePlayerUI(true); renderOnce(); }
   function cyclePlayer(delta) {
