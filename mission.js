@@ -1147,8 +1147,9 @@
     var destroyed = (DATA.units || []).some(function (u) {
       var uid = u.domain === 'ground' ? u.groundUid : u.uid;
       var e = latest[(u.domain === 'ground' ? 'ground' : 'air') + ':' + uid];
-      return e && String(e.slot) === player.id && u.deathTickRaw != null && rt.secPerTick &&
-        t > (u.deathTickRaw - rt.tick0) * rt.secPerTick && u.t0 <= t;
+      var death = u.deathTickRaw != null && rt.secPerTick ? (u.deathTickRaw - rt.tick0) * rt.secPerTick : null;
+      return e && String(e.slot) === player.id && death != null && death >= u.t0 &&
+        death <= u.t0 + (u.n - 1) / u.hz + 1 && t > death;
     });
     return destroyed ? '已擊毀／等待載具' : '位置不可用';
   }
