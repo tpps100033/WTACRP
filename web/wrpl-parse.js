@@ -2990,7 +2990,7 @@
     return '';
   })();
 
-  function workerScriptURL() { return SCRIPT_BASE + 'wrpl-worker.js'; }
+  function workerScriptURL() { return SCRIPT_BASE + 'wrpl-worker.js?v=2'; }
 
   /** 把解析好的 ACE_MISSION 收成主线程对象：分片消息按 key 合并。 */
   function recvPartStore() {
@@ -3833,8 +3833,11 @@
           var slot = r.playerId != null && slotData.players[r.playerId] && slotData.players[r.playerId].name ? r.playerId : null;
           var domain = r.fromWalk ? 'ground' : 'air', time = axis.sec(r.tick);
           var inferred = false;
-          if (slot != null) recent[domain] = { slot: slot, t: time };
-          else if (recent[domain] && time - recent[domain].t <= 30) { slot = recent[domain].slot; inferred = true; }
+          if (slot != null) recent[domain] = { slot: slot, matched: !!r.className };
+          else if (!r.className) return;
+          else if (recent[domain] && !recent[domain].matched) {
+            slot = recent[domain].slot; recent[domain].matched = true; inferred = true;
+          }
           all.push({ uid: Number(uid), slot: slot, t: time,
             domain: domain, vehicle: r.className || null, inferred: inferred });
         });
