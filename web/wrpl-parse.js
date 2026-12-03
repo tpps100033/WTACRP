@@ -2600,13 +2600,42 @@
     return { shots: out, dropped: dropped, linked: linked };
   }
 
+  /* Ground sync and FlightModel are separate streams.  Only bind a kill to a
+     ground entity when the victim UID and its lifetime identify one entity;
+     UID collisions with a simultaneous air track are left unresolved. */
+  function resolveGroundVictims(groundUnits, killPositions, axis) {
+    (killPositions || []).forEach(function (kp) {
+      if (kp.victimUid == null || kp.tickRaw == null) return;
+      var t = axis.sec(kp.tickRaw);
+      var hits = (groundUnits || []).filter(function (u) {
+        if (u.groundUid == null || Number(u.groundUid) !== Number(kp.victimUid)) return false;
+        var spawn = u.spawnTickRaw == null ? u.t0 : axis.sec(u.spawnTickRaw);
+        if (t < spawn || t < u.t0) return false;
+        if (u.deathTickRaw != null && kp.tickRaw > u.deathTickRaw) return false;
+        if (!u.static && t > u.t0 + (u.n - 1) / u.hz + 1) return false;
+        return true;
+      });
+      if (!hits.length) return;
+      if (hits.length !== 1 || kp.hasVictimPos) { kp.ambiguousVictim = true; return; }
+      var u = hits[0];
+      var i = u.static ? 0 : Math.min(u.n - 1, Math.floor((t - u.t0) * u.hz));
+      if (i < 0 || !isFinite(u.x[i]) || u.x[i] == null || !isFinite(u.y[i]) || u.y[i] == null) return;
+      kp.groundVictimPos = [u.x[i], u.y[i], u.z && u.z[i] != null ? u.z[i] : 0];
+      if (u.deathTickRaw == null || kp.tickRaw < u.deathTickRaw) {
+        u.deathTickRaw = kp.tickRaw; u.deathKind = 'kill_event'; u.killerUid = kp.killerUid;
+      }
+    });
+  }
+
   function buildEvents(header, entities, axis, units, window, uidMap, killEvents,
                        playerUid, ysign, killPositions) {
     var events = [];
     var posStats = { withPos: 0, withoutPos: 0, reasons: {} };
     var kpByTick = {};
     (killPositions || []).forEach(function (kp) {
-      if (kp.tickRaw !== null && kp.tickRaw !== undefined) kpByTick[kp.tickRaw] = kp;
+      if (kp.tickRaw !== null && kp.tickRaw !== undefined) {
+        kpByTick[kp.tickRaw + ':' + kp.victimUid + ':' + kp.killerUid] = kp;
+      }
     });
     (killEvents.kills || []).forEach(function (k) {
       var tick = k.tickRaw;
@@ -2622,14 +2651,10 @@
       var actorName = actorInfo.player, victimName = victimInfo.player;
       var targetVeh = victimInfo.vehicle || null;
       var x = null, y = null, z = null, posBasis = null;
-      var kp = kpByTick[tick] || {};
-      var vp = kp.victimPos, kpos = kp.killerPos;
-      if (kp.hasVictimPos && vp) { x = vp[0]; y = vp[1] * ysign; z = vp[2]; posBasis = 'victim_pos_at_tick'; }
-      else if (kp.hasKillerPos && kpos) { x = kpos[0]; y = kpos[1] * ysign; z = kpos[2]; posBasis = 'killer_pos_at_tick'; }
-      else {
-        var hit = killPositionsVehicle(units, axis, tick, actorVeh);
-        if (hit) { x = hit.x; y = hit.y; z = hit.z; posBasis = hit.why; }
-      }
+      var kp = kpByTick[tick + ':' + (victimUid === 2047 ? null : victimUid) + ':' + (killerUid === 2047 ? null : killerUid)] || {};
+      var vp = kp.victimPos;
+      if (kp.groundVictimPos) { x = kp.groundVictimPos[0]; y = kp.groundVictimPos[1]; z = kp.groundVictimPos[2]; posBasis = 'ground_victim_uid_at_tick'; }
+      else if (kp.hasVictimPos && vp && !kp.ambiguousVictim) { x = vp[0]; y = vp[1] * ysign; z = vp[2]; posBasis = 'victim_pos_at_tick'; }
       if (x === null) {
         posStats.withoutPos++;
         var key = 'killPositions 也没有坐标（地面/AI 受击者）';
@@ -2692,19 +2717,6 @@
       return (a.t - b.t) || cmpStr(a.kind, b.kind) || cmpStr(a.text, b.text);
     });
     return { events: events, posStats: posStats };
-  }
-
-  function killPositionsVehicle(units, axis, tick, vehicle) {
-    if (!vehicle) return null;
-    var t = axis.sec(tick), hits = [];
-    units.forEach(function (u) {
-      if (u.vehicle !== vehicle) return;
-      if (u.t0 - 1.0 <= t && t <= u.t0 + Math.max(0, u.n - 1) / u.hz + 1.0) hits.push(u);
-    });
-    if (hits.length !== 1) return null;
-    var u = hits[0];
-    var i = Math.min(Math.max(Math.round((t - u.t0) * u.hz), 0), u.n - 1);
-    return { x: u.x[i], y: u.y[i], z: u.z[i], why: 'killer_track_at_tick' };
   }
 
   /* ------------------------------------------------------------ 13. 阵营终判（纯回放） */
@@ -2990,7 +3002,7 @@
     return '';
   })();
 
-  function workerScriptURL() { return SCRIPT_BASE + 'wrpl-worker.js?v=2'; }
+  function workerScriptURL() { return SCRIPT_BASE + 'wrpl-worker.js?v=3'; }
 
   /** 把解析好的 ACE_MISSION 收成主线程对象：分片消息按 key 合并。 */
   function recvPartStore() {
@@ -3696,6 +3708,7 @@
     var groundUnits = buildGroundUnits(groundRows, axis, displayNames, sideFin.centers, hiddenAll,
                                        groundBind.bound, ysign, authorTeam, uidMap);
     var groundAnon = buildAnonymousGroundTracks(groundSync, groundBind, axis, ysign, uidMap, displayNames, authorTeam);
+    resolveGroundVictims(groundUnits.concat(groundAnon), killPositions, axis);
     units = units.concat(groundUnits, groundAnon);
     units.sort(function (a, b) {
       var da = a.domain === 'air' ? 0 : 1, db = b.domain === 'air' ? 0 : 1;
@@ -4113,6 +4126,7 @@
                  parseGroundSync: parseGroundSync, bindGroundTracks: bindGroundTracks,
                  buildGroundUnits: buildGroundUnits, groundTrackArrays: groundTrackArrays,
                  groundIdentity: groundIdentity, EcsParser: EcsParser, parseSlotPlayers: parseSlotPlayers, parseWeaponSync: parseWeaponSync,
+                 resolveGroundVictims: resolveGroundVictims, buildEvents: buildEvents,
                  groundRle0ki: groundRle0ki,
                  emit: emit,   /* 只给开发期自验用：把进度状态定在某一帧，便于截图/取证 */
                  parseReplayHeader: parseReplayHeader, locatePacketStream: locatePacketStream,

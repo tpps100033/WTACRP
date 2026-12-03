@@ -30,6 +30,9 @@ jobs:
       - name: Trail window math
         run: node tools/check-trail-window.mjs
 
+      - name: Ground kill attribution
+        run: node tools/check-ground-kills.mjs
+
       - name: Demo data parses
         run: |
           python - <<'PY'

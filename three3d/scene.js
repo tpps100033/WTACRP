@@ -566,7 +566,7 @@ function buildGround(scene, units) {
 }
 
 function buildKills(scene, killsIn) {
-  const list = (killsIn || []).filter(k => isFinite(k.x));
+  const list = (killsIn || []).filter(k => Number.isFinite(k.x) && Number.isFinite(k.y));
   const maxVerts = Math.max(1, list.length) * 3 * 2;          /* 每个击杀 3 段（X 两段 + 高度线一段） */
   const arr = new Float32Array(maxVerts * 3);
   const g = new THREE.BufferGeometry();
@@ -600,7 +600,8 @@ function updateKills(t) {
   for (const k of K.list) {
     if (k.t != null && t < k.t) { continue; }                 /* 击杀前不出现 */
     const c = V3(k.x, k.y, (k.z || 0) + 6);
-    if ((k.z || 0) > 100) {
+    const groundKill = k.posBasis === 'ground_victim_uid_at_tick';
+    if (!groundKill && (k.z || 0) > 100) {
       /* 空中：用相机右/上向量在屏幕内画 X */
       const a = c.clone().addScaledVector(cr, -R).addScaledVector(cu, -R);
       const b = c.clone().addScaledVector(cr, R).addScaledVector(cu, R);
@@ -615,7 +616,7 @@ function updateKills(t) {
       push(c.x - R, gz, -k.y - R, c.x + R, gz, -k.y + R);
     }
     /* 高度线：从击杀点垂到地面 */
-    push(c.x, c.y, c.z, c.x, 0, c.z);
+    if (!groundKill) { push(c.x, c.y, c.z, c.x, 0, c.z); }
   }
   K.geo.setDrawRange(0, n);
   K.geo.attributes.position.needsUpdate = true;
@@ -931,7 +932,7 @@ function init(canvas, M, opts) {
   }
   state.landFill = buildLandFill(scene, M);
   state.terrainInfo = buildTerrain(scene, M || {});
-  buildKills(scene, (M.events || []).filter(e => e.kind === 'kill' && isFinite(e.x)));
+  buildKills(scene, (M.events || []).filter(e => e.kind === 'kill' && Number.isFinite(e.x) && Number.isFinite(e.y)));
   state.runways = buildRunways(scene, (M.runways || []).filter(r => isFinite(r.x1)));
   (function logRunways() {
     const rw = (M.runways || []).filter(r => isFinite(r.x1));
@@ -959,7 +960,7 @@ function init(canvas, M, opts) {
   const airUnits = p.units.filter(u => u.domain === 'air');
   for (const u of airUnits) { u.vis = buildUnit(scene, u); }
   if (p.own) { p.own.vis = buildUnit(scene, p.own); }
-  state.kills = (M.events || []).filter(e => e.kind === 'kill' && isFinite(e.x));
+  state.kills = (M.events || []).filter(e => e.kind === 'kill' && Number.isFinite(e.x) && Number.isFinite(e.y));
 
   /* 标签层：换回放时 init 会被再调用一次 —— 必须先把上一份标签层摘掉，
    * 否则旧回放的标签会一直留在 DOM 上（用户报的「换 wrpl 没清掉标签」）。 */
@@ -1609,8 +1610,9 @@ function groundLabelText(u) {
 /* 地面单位取样：n=1 的静态点永远取 0；有同步位置的单位按 1 Hz 阶梯保持，
  * 出生前返回 -1（不画）。不插值：回放采样中位 5.5 s，插值会造出假运动。 */
 function groundSampleIndex(u, t) {
-  if (!u.n || u.n < 2) { return 0; }
   if (t < u.t0) { return -1; }
+  if (!u.n) { return -1; }
+  if (u.n < 2) { return 0; }
   const i = Math.floor((t - u.t0) * (u.hz || 1));
   if (i < 0) { return -1; }
   return Math.min(u.n - 1, i);

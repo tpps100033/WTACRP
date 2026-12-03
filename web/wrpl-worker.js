@@ -14,7 +14,7 @@
  * ===================================================================== */
 'use strict';
 
-importScripts('vendor/fzstd.min.js', 'ecs-comps.js', 'ecs-names.js', 'wrpl-parse.js?v=2');
+importScripts('vendor/fzstd.min.js', 'ecs-comps.js', 'ecs-names.js', 'wrpl-parse.js?v=3');
 
 var peakHeap = 0;
 function heapNow() {
