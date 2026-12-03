@@ -5,7 +5,7 @@
 <title>ACE-COMBAT 回放 · 浏览器内解析</title>
 <!-- 页面的样式与渲染/播放逻辑复用 mission.js 与 three3d/scene.js -->
 <link rel="stylesheet" href="../ace.css">
-<link rel="stylesheet" href="../mission.css">
+<link rel="stylesheet" href="../mission.css?v=2">
 <!-- three.js r186 是 ES module，three3d/scene.js 里的 import 'three' 需要这张映射表。
      必须在任何 module 之前；只指向本机文件（../vendor/three/three.module.js），不联网。 -->
 <script type="importmap">{"imports":{"three":"../vendor/three/three.module.js"}}</script>
@@ -114,8 +114,8 @@
      路径相对 loader 自身 → ../three3d/scene.js）。本局预计算的 terrain/*_landmask.js 与
      attitude-data.js **不引**（上传页要通用）：飘带坡度由 wrpl-parse.js 解析后挂到
      window.ACE_ATTITUDE。 -->
-<script src="../scene3d3-loader.js?v=41"></script>
-<script src="../mission.js"></script>
+<script src="../scene3d3-loader.js?v=42"></script>
+<script src="../mission.js?v=2"></script>
 
 <script>
 /* 本页的粘合逻辑（上传 → 解析 → 交给 ACEUI.mount）。业务规则不在这里。
