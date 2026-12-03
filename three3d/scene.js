@@ -846,6 +846,31 @@ function init(canvas, M, opts) {
   const p = prepUnits(M || {});
   state.own = p.own;
   state.units = p.units;
+  state.selectedKey = null; state.selectedPlayer = null; state.followAnchor = null;
+  const marker = new THREE.Mesh(new THREE.RingGeometry(300, 360, 40),
+    new THREE.MeshBasicMaterial({color:0xffff66, side:THREE.DoubleSide, depthTest:false, transparent:true, opacity:0.9}));
+  marker.rotation.x = -Math.PI / 2; marker.renderOrder = 20; marker.visible = false;
+  scene.add(marker); state.selectedMarker = marker;
+  if (!canvas._acePickBound) {
+    canvas._acePickBound = true;
+    let down = null;
+    canvas.addEventListener('pointerdown', e => { down = {x:e.clientX, y:e.clientY}; });
+    canvas.addEventListener('pointerup', e => {
+      if (!down || Math.hypot(e.clientX-down.x,e.clientY-down.y)>5) { down=null; return; }
+      down=null;
+      const rect=canvas.getBoundingClientRect(), cam=state.camera;
+      let best=null, distance=25;
+      for (const u of [state.own, ...state.units]) {
+        if (!u || !sampleAt(u,state.t,_v)) continue;
+        const pos=V3(_v.x,_v.y,_v.z).project(cam);
+        if (pos.z < -1 || pos.z > 1) continue;
+        const dx=rect.left+(pos.x+1)*rect.width/2-e.clientX, dy=rect.top+(1-pos.y)*rect.height/2-e.clientY;
+        const d=Math.hypot(dx,dy);
+        if (d<distance) { distance=d; best=u; }
+      }
+      if (best) window.dispatchEvent(new CustomEvent('ace-select-unit',{detail:best.key}));
+    });
+  }
 
   /* 换回放必须把相机状态清干净：否则会拿**上一局**的重锚点去比，
    * 开局就误判"55 km 瞬移"→ 一上来进远景并来回切换（2026-10-22 用户反馈）。 */
@@ -1399,6 +1424,28 @@ function centroid(t, out) {
 function updateCamera(t, dt) {
   const cam = state.camera, ctl = state.controls;
   const mode = state.camMode;
+  if (state.selectedPlayer != null && (mode === 'follow' || mode === 'orbit')) {
+    ctl.enabled = true;
+    const u = state.selectedKey === 'own' ? state.own : state.units.find(x => x.key === state.selectedKey);
+    if (u && sampleAt(u, t, _v)) {
+      const focus = V3(_v.x, _v.y, _v.z);
+      const changed = state.followKey !== state.selectedKey || state.followPlayer !== state.selectedPlayer;
+      if (changed || !state.followAnchor) {
+        const offset = cam.position.clone().sub(ctl.target);
+        if (!state.followPlayer || !isFinite(offset.length()) || offset.length()<100 || offset.length()>12000) offset.set(4500,3500,4500);
+        cam.position.copy(focus).add(offset);
+        ctl.target.copy(focus);
+      } else {
+        const delta = focus.clone().sub(state.followAnchor);
+        cam.position.add(delta); ctl.target.add(delta);
+      }
+      state.followAnchor = focus; state.followKey = state.selectedKey; state.followPlayer = state.selectedPlayer;
+    } else { state.followAnchor = null; }
+    ctl.update();
+    return;
+  }
+  state.followAnchor = null;
+  if (mode !== 'free') ctl.enabled = false;
 
   /* 自由镜头：相机完全交给 OrbitControls，**不参与**下面的远景/跟随重定位。
    * 这个判断必须在最前面：开局本机航迹还是 null 时会进“战场全局远景”（CAMS.over），
@@ -1617,6 +1664,13 @@ function render(st) {
   const t = (st.met != null) ? st.met
           : ((st.t != null) ? (st.t - winT0) : 0);
   state.t = t;
+  state.selectedKey = st.selectedUnitKey || null;
+  state.selectedPlayer = st.selectedPlayer == null ? null : st.selectedPlayer;
+  const chosen = state.selectedKey === 'own' ? state.own : state.units.find(u => u.key === state.selectedKey);
+  if (state.selectedMarker) {
+    state.selectedMarker.visible = !!(chosen && sampleAt(chosen,t,_v));
+    if (state.selectedMarker.visible) state.selectedMarker.position.copy(V3(_v.x,_v.y,_v.z));
+  }
   /* 帧步长：默认取墙钟（播放顺滑）；调用方给 dt 或 snap 时按给定值（宣传片确定性渲染） */
   if (st.snap) {
     state._dt = 0; CAMS.oSinit = false; CAMS.init = false; CAMS.spin = null;

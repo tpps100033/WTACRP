@@ -305,3 +305,7 @@ html, body {
 .ace-debug{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .ace-debug .ace-btn{padding:3px 8px;font-size:11px;opacity:.45}
 .ace-debug .ace-btn.on{opacity:1;border-color:#3d8bff;background:#12324d;color:#dff1ff}
+.ace-players{position:absolute;left:16px;top:16px;z-index:22;width:260px;font:13px Consolas,monospace;color:#cfe3f5;pointer-events:auto}
+.ace-players-toggle,.ace-player-row{font:inherit;cursor:pointer;color:inherit;background:#07131eea;border:1px solid #28506b;padding:7px;text-align:left}
+.ace-players-toggle{color:#7ad4ff}.ace-players-status{background:#07131edb;padding:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ace-players-body{background:#07131ef2;border:1px solid #28506b;padding:6px}.ace-players-body[hidden]{display:none}.ace-players-search{box-sizing:border-box;width:100%;background:#061019;color:#fff;border:1px solid #28506b;padding:7px}.ace-players-list{max-height:45vh;overflow:auto}.ace-players-team{color:#8da8bb;padding:8px 4px 3px}.ace-player-row{display:block;width:100%;border:0;border-left:3px solid #637b8d;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ace-player-row.team-1{border-color:#3d8bff}.ace-player-row.team-2{border-color:#ff3b47}.ace-player-row.selected{background:#24414a;color:#ffff8a}
